@@ -1,0 +1,34 @@
+# SignBridge Desk
+
+A one-screen counter conversation MVP for Deaf visitors and service staff. It provides a camera preview with explicit consent, typed and quick-phrase visitor messages, sign clip URL translation, a staff text reply surface, a browser-only transcript, and SRT/VTT/TXT export. When no `SIGN_SPEAK_API_KEY` is set, the app clearly remains in demo mode; typed conversation and sample transcript remain usable.
+
+## Run
+
+- Node.js 20.9 or newer
+- `npm install`
+- `npm run dev` and open http://localhost:3000
+- `npm test` runs the helper and validation tests.
+- `npm run build` creates the production build; `npm start` serves it.
+
+Create `.env.local` with `SIGN_SPEAK_API_KEY=...` to enable server-side calls. Optional `SIGN_SPEAK_MODEL` overrides `iris.5.glance`. The key is only read by route handlers and is never sent to the browser. Never commit the key.
+
+## API routes
+
+- `POST /api/sign-translate` proxies `{ "input": { "url": "https://…" } }` to `/v1/sign/translations` and supplies the model server-side.
+- `POST /api/sign-generate` accepts `text` and proxies to `/v1/sign/generations`.
+- `POST /api/speech` accepts `text` and proxies to `/v1/audio/speech`.
+- `POST /api/transcribe` accepts `url` and proxies to `/v1/audio/transcriptions`.
+- `GET /api/job?kind=sign-translate|sign-generate|transcribe&id=…` polls an allowlisted job resource. The UI polls 202/queued jobs with backoff up to 3 minutes; polling can be canceled while the Sign-Speak job itself may continue.
+- `POST /api/realtime-session` accepts no browser configuration, mints a fixed SLR session server-side, and returns only the short-lived client secret, ICE servers, and optional expiry. The browser uses these for direct WebRTC signaling to Sign-Speak.
+
+Routes accept only their allowlisted JSON fields and reject bodies larger than 16 KiB. Translation accepts `input.url`, `sign_language`, and `language`; generation accepts `text`, `language`, and `sign_language`; speech accepts `text`, `voice`, `response_format`, and `speed`; transcription accepts `url`, `language`, and `prompt`. They apply an in-memory per-IP limit of 20 requests per minute. With no key, routes return HTTP 503 and `{ mode: "demo", error: ... }`; exhausted credits return 402 and upstream error bodies are not exposed. A 60-second timeout and network error map to HTTP 502. See [API notes](docs/API-NOTES.md) for verified job and realtime shapes.
+
+The judge site is intentionally open with no authentication. Same-origin checks, bounded in-memory rate buckets, and request caps reduce accidental and abusive credit use. Realtime session minting is capped at 3 requests per minute per IP with a 500-IP bucket ceiling; other proxy routes allow 20 requests per minute with a 5,000-IP ceiling. Limits reset on process restart and are not a substitute for authentication or a distributed rate limiter.
+
+## Privacy and limitations
+
+SignBridge does not save camera video or transcripts to a server. Local preview has its own consent; that consent alone does not send video to Sign-Speak. Live translation has a separate explicit consent; when active, camera video is sent directly to Sign-Speak over WebRTC. Stop live translation or withdraw live consent to end camera upload. Clip URLs are sent to Sign-Speak for translation. Transcript content remains in page memory until the visitor exports it; sample rows are excluded from exports, and refresh clears the conversation. Do not treat any sample or API output as a guarantee of ASL fluency or accuracy.
+
+Live translation can be exercised locally with a configured `SIGN_SPEAK_API_KEY`: accept the separate live-video consent, start translation, wait for the `LIVE` state, sign, then stop to finish the utterance and close the session. This was not live-verified in this slice; testing it against Sign-Speak uses a real signing session and may use account credits. No live API call or credit usage was made for implementation verification.
+
+The app is designed for large readable controls, keyboard operation, non-audio status, and responsive counter/tablet layouts. Do not deploy without adding the personal Sign-Speak key through the hosting provider's secret manager; follow the company key gate in the repo instructions before any Vercel or Render deployment.
