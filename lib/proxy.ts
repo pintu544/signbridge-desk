@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { MAX_PROXY_BODY_BYTES, validateProxyBody } from './proxy-validation.mjs';
+import { MAX_PROXY_BODY_BYTES, buildUpstreamPayload, validateProxyBody } from './proxy-validation.mjs';
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 20;
@@ -84,8 +84,7 @@ export async function proxy(path: string, request: Request) {
   const key = process.env.SIGN_SPEAK_API_KEY;
   if (!key) return errorResponse('Sign-Speak is not configured. You can still add messages to the transcript.', 503, 'demo');
 
-  const payload = { ...validation.value } as Record<string, unknown>;
-  if (path === 'sign/translations') payload.model = process.env.SIGN_SPEAK_MODEL || 'iris.5.glance';
+  const payload = buildUpstreamPayload(path, validation.value);
 
   try {
     const response = await fetch(`https://api.sign-speak.com/v1/${path}`, {
