@@ -21,3 +21,21 @@ test('resource path is allowlisted and results are tolerant', () => {
 test('poll delay backs off and caps at ten seconds', () => {
   assert.deepEqual([0, 1, 2, 3, 10].map(pollDelay), [2000, 4000, 8000, 10000, 10000]);
 });
+
+test('terminal failure synonyms are not misreported as timeouts', () => {
+  assert.equal(normalizeJobStatus('cancelled'), 'canceled');
+  assert.equal(isTerminalJobStatus('cancelled'), true);
+  assert.equal(normalizeJobStatus('error'), 'failed');
+  assert.equal(normalizeJobStatus('expired'), 'failed');
+});
+
+test('completed job text is found in every expected shape, whitespace is no text', () => {
+  assert.equal(extractJobResult({ status: 'completed', output: { text: ' Hello ' } }).text, 'Hello');
+  assert.equal(extractJobResult({ translation: { output: { translation: 'Hola' } } }).text, 'Hola');
+  assert.equal(extractJobResult({ text: '   ' }).text, null);
+});
+
+test('video URL must be https and is found at item level too', () => {
+  assert.equal(extractJobResult({ output: { url: 'http://cdn.test/a.mp4' } }).videoUrl, null);
+  assert.equal(extractJobResult({ url: 'https://cdn.test/a.mp4' }).videoUrl, 'https://cdn.test/a.mp4');
+});

@@ -1,25 +1,16 @@
 import { NextResponse } from 'next/server';
 import { MAX_PROXY_BODY_BYTES, buildUpstreamPayload, validateProxyBody } from './proxy-validation.mjs';
+import { createLimiter } from './rate-limit.mjs';
 
-const RATE_WINDOW_MS = 60_000;
-const RATE_LIMIT = 20;
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+// Separate bucket scopes: polling and realtime minting must not consume the
+// proxy allowance, and proxy use must not block live translation.
+export const proxyLimiter = createLimiter({ limit: 20, cap: 5_000 });
+export const jobLimiter = createLimiter({ limit: 60, cap: 5_000 });
+export const realtimeLimiter = createLimiter({ limit: 3, cap: 500 });
 export function originAllowed(request: Request) {
   const origin = request.headers.get('origin');
   if (!origin) return true;
   try { return new URL(origin).host === new URL(request.url).host; } catch { return false; }
-}
-
-export function limited(ip: string, now = Date.now(), limit = RATE_LIMIT, cap = 5_000) {
-  for (const [key, bucket] of rateBuckets) if (bucket.resetAt <= now) rateBuckets.delete(key);
-  if (!rateBuckets.has(ip) && rateBuckets.size >= cap) rateBuckets.delete(rateBuckets.keys().next().value!);
-  const current = rateBuckets.get(ip);
-  if (!current || current.resetAt <= now) {
-    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return false;
-  }
-  current.count += 1;
-  return current.count > limit;
 }
 
 export function requestIp(request: Request) {
@@ -57,7 +48,7 @@ async function readLimitedBody(request: Request) {
 
 export async function proxy(path: string, request: Request) {
   if (!originAllowed(request)) return errorResponse('Request origin is not allowed.', 403);
-  if (limited(requestIp(request))) return errorResponse('Too many requests. Please wait a minute and try again.', 429, 'rate_limited');
+  if (proxyLimiter(requestIp(request))) return errorResponse('Too many requests. Please wait a minute and try again.', 429, 'rate_limited');
 
   const declaredLength = Number(request.headers.get('content-length') || 0);
   if (declaredLength > MAX_PROXY_BODY_BYTES) return errorResponse('Request body is too large.', 413);
@@ -103,8 +94,18 @@ export async function proxy(path: string, request: Request) {
       if (response.status === 429) return errorResponse('Sign-Speak is rate limiting requests. Please wait and try again.', 429, 'rate_limited');
       return errorResponse('Sign-Speak could not complete this request.', response.status >= 500 ? 502 : response.status, 'api_error');
     }
-    return NextResponse.json(data ?? {}, { status: response.status });
+    const headers: Record<string, string> = {};
+    const location = response.headers.get('location');
+    if (location && /\/(?:sign\/translations|sign\/generations|audio\/transcriptions)\/[A-Za-z0-9_-]{1,128}(?:\?.*)?$/.test(location)) {
+      headers.Location = location;
+    }
+    return NextResponse.json(data ?? {}, { status: response.status, headers });
   } catch (error) {
-    return errorResponse(error instanceof Error && error.name === 'TimeoutError' ? 'Sign-Speak request timed out.' : 'Could not reach Sign-Speak. Check your connection and try again.', 502, 'api_down');
+    // A POST timeout may mean the job was accepted and charged upstream;
+    // label it distinctly so the UI warns instead of inviting a retry.
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      return errorResponse('Sign-Speak request timed out; it may still be processing upstream.', 504, 'upstream_timeout');
+    }
+    return errorResponse('Could not reach Sign-Speak. Check your connection and try again.', 502, 'api_down');
   }
 }

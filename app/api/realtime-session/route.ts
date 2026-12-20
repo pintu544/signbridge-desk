@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { errorResponse, limited, originAllowed, requestIp } from '../../../lib/proxy';
+import { errorResponse, originAllowed, realtimeLimiter, requestIp } from '../../../lib/proxy';
 import { validateClientSecretResponse } from '../../../lib/realtime.mjs';
 
 export async function POST(request: Request) {
   if (!originAllowed(request)) return errorResponse('Request origin is not allowed.', 403);
-  if (limited(requestIp(request), Date.now(), 3, 500)) return errorResponse('Too many live session requests. Please wait a minute and try again.', 429, 'rate_limited');
+  if (realtimeLimiter(requestIp(request))) return errorResponse('Too many live session requests. Please wait a minute and try again.', 429, 'rate_limited');
 
   const key = process.env.SIGN_SPEAK_API_KEY;
   if (!key) return errorResponse('Sign-Speak is not configured. You can continue by typing.', 503, 'demo');

@@ -11,7 +11,7 @@ test('upstream generation payload wraps text and supplies the server-side model 
 
 test('upstream translation payload contains only the model and validated input', () => {
   assert.deepEqual(buildUpstreamPayload('sign/translations', {
-    input: { url: 'https://clips.example.org/sign.mp4' }, language: 'ignored', sign_language: 'ignored',
+    input: { url: 'https://clips.example.org/sign.mp4' },
   }, {}), {
     model: 'iris.5.glance', input: { url: 'https://clips.example.org/sign.mp4' },
   });
@@ -19,7 +19,7 @@ test('upstream translation payload contains only the model and validated input',
 });
 
 test('upstream speech and transcription payloads use their documented shapes', () => {
-  assert.deepEqual(buildUpstreamPayload('audio/speech', { text: 'Hello', voice: 'custom', speed: 1.5 }, {}), {
+  assert.deepEqual(buildUpstreamPayload('audio/speech', { text: 'Hello', voice: 'custom' }, {}), {
     model: 'tts.1', input: 'Hello', voice: 'custom',
   });
   assert.deepEqual(buildUpstreamPayload('audio/speech', { text: 'Hello' }, {}), {
@@ -53,3 +53,17 @@ test('each API route applies its own allowlist and required fields', () => {
 });
 
 test('proxy request body has a fixed byte cap', () => assert.equal(MAX_PROXY_BODY_BYTES, 16 * 1024));
+
+test('unsupported fields are rejected instead of silently dropped', () => {
+  assert.match(validateProxyBody('sign/translations', { input: { url: 'https://clips.example.org/sign.mp4' }, sign_language: 'BSL' }).error, /not supported/);
+  assert.match(validateProxyBody('sign/generations', { text: 'Hello', language: 'es' }).error, /not supported/);
+  assert.match(validateProxyBody('audio/speech', { text: 'Hello', speed: 1.5 }).error, /not supported/);
+  assert.match(validateProxyBody('audio/speech', { text: 'Hello', response_format: 'mp3' }).error, /not supported/);
+  assert.match(validateProxyBody('audio/transcriptions', { url: 'https://audio.example.org/clip.wav', prompt: 'names' }).error, /not supported/);
+});
+
+test('wrong-typed fields and non-URL transcription input are rejected', () => {
+  assert.match(validateProxyBody('sign/generations', { text: 42 }).error, /non-empty string/);
+  assert.equal(validateProxyBody('audio/transcriptions', { url: 'not a url' }).error, 'A valid audio URL is required.');
+  assert.equal(validateProxyBody('audio/transcriptions', { url: 'javascript:alert(1)' }).error, 'A valid audio URL is required.');
+});

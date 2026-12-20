@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
-import { errorResponse, limited, requestIp } from '../../../lib/proxy';
+import { errorResponse, jobLimiter, requestIp } from '../../../lib/proxy';
 import { jobResourcePath, validJobId } from '../../../lib/jobs.mjs';
 
 export async function GET(request: Request) {
-  if (limited(requestIp(request))) return errorResponse('Too many requests. Please wait a minute and try again.', 429, 'rate_limited');
+  if (jobLimiter(requestIp(request))) return errorResponse('Too many requests. Please wait a minute and try again.', 429, 'rate_limited');
   const url = new URL(request.url);
   const kind = url.searchParams.get('kind');
   const id = url.searchParams.get('id');
