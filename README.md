@@ -1,5 +1,7 @@
 # SignBridge Desk
 
+**Live demo:** https://signbridge-desk.vercel.app
+
 A one-screen counter conversation MVP for Deaf visitors and service staff. It provides a camera preview with explicit consent, typed and quick-phrase visitor messages, sign clip URL translation, a staff text reply surface, a browser-only transcript, and SRT/VTT/TXT export. When no `SIGN_SPEAK_API_KEY` is set, the app clearly remains in demo mode; typed conversation and sample transcript remain usable.
 
 ## Run
