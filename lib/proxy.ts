@@ -9,7 +9,9 @@ export const jobLimiter = createLimiter({ limit: 60, cap: 5_000 });
 export const realtimeLimiter = createLimiter({ limit: 3, cap: 500 });
 export function originAllowed(request: Request) {
   const origin = request.headers.get('origin');
-  if (!origin) return true;
+  // Browsers always send Origin on POST; a missing Origin means a non-browser
+  // caller (curl/scripts) trying to spend the server-side API key. Reject.
+  if (!origin) return false;
   try { return new URL(origin).host === new URL(request.url).host; } catch { return false; }
 }
 

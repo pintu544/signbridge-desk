@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
-import { errorResponse, jobLimiter, requestIp } from '../../../lib/proxy';
+import { errorResponse, jobLimiter, originAllowed, requestIp } from '../../../lib/proxy';
 import { jobResourcePath, validJobId } from '../../../lib/jobs.mjs';
 
 export async function GET(request: Request) {
+  // Same-origin browser polling only: reject cross-site fetches and any
+  // Origin that does not match this host.
+  const fetchSite = request.headers.get('sec-fetch-site');
+  if ((fetchSite && fetchSite !== 'same-origin') || (request.headers.get('origin') && !originAllowed(request))) return errorResponse('Request origin is not allowed.', 403);
   if (jobLimiter(requestIp(request))) return errorResponse('Too many requests. Please wait a minute and try again.', 429, 'rate_limited');
   const url = new URL(request.url);
   const kind = url.searchParams.get('kind');

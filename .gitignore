@@ -17,3 +17,5 @@ PRODUCT.md
 AGENTS.md
 spec/
 *.tmp
+
+*.tsbuildinfo
